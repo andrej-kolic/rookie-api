@@ -24,6 +24,24 @@ Parameters:
     NoEcho: true
     Default: 'changeme-production-secret-32-chars-minimum!'
 
+  ClickHouseUrl:
+    Type: String
+    Description: 'URL of the ClickHouse server, such as https://<host>:8443. Without it, GET /trades returns 503'
+    NoEcho: true
+    Default: ''
+
+  ClickHouseUser:
+    Type: String
+    Description: 'Read-only ClickHouse user'
+    NoEcho: true
+    Default: ''
+
+  ClickHousePassword:
+    Type: String
+    Description: 'Password of the ClickHouse user'
+    NoEcho: true
+    Default: ''
+
 Resources:
   # IAM Role for Lambda
   LambdaExecutionRole:
@@ -58,7 +76,13 @@ Resources:
       FunctionName: !Sub '${ProjectName}-api'
       Description: 'Rookie API - Express.js REST API'
       Runtime: !Ref NodeRuntime
-      Handler: index.handler
+      # The Lambda Web Adapter layer runs this script, which starts Express as a
+      # normal server, and passes each request to it over HTTP. That lets a response
+      # stream. The script is not in the placeholder code below, so the function only
+      # works after `deploy.sh update`.
+      Handler: run.sh
+      Layers:
+        - !Sub 'arn:aws:lambda:${AWS::Region}:753240598075:layer:LambdaAdapterLayerX86:30'
       Role: !GetAtt LambdaExecutionRole.Arn
       MemorySize: !Ref LambdaMemory
       Timeout: !Ref LambdaTimeout
@@ -80,9 +104,15 @@ Resources:
           };
       Environment:
         Variables:
+          AWS_LAMBDA_EXEC_WRAPPER: /opt/bootstrap
+          AWS_LWA_INVOKE_MODE: response_stream
+          AWS_LWA_PORT: '8080'
           NODE_ENV: production
           LOG_LEVEL: info
           APP_SECRET: !Ref AppSecret
+          CLICKHOUSE_URL: !Ref ClickHouseUrl
+          CLICKHOUSE_USER: !Ref ClickHouseUser
+          CLICKHOUSE_PASSWORD: !Ref ClickHousePassword
       TracingConfig:
         Mode: Active
       Tags:

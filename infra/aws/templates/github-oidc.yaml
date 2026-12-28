@@ -125,6 +125,14 @@ Resources:
             Resource:
               - !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${ProjectName}*'
 
+          # AWS publishes the Lambda Web Adapter layer from its own account
+          - Sid: LambdaWebAdapterLayer
+            Effect: Allow
+            Action:
+              - 'lambda:GetLayerVersion'
+            Resource:
+              - !Sub 'arn:aws:lambda:${AWS::Region}:753240598075:layer:LambdaAdapterLayerX86:*'
+
           # IAM Role permissions (for Lambda execution role)
           - Sid: IAMRoleManagement
             Effect: Allow
@@ -195,6 +203,8 @@ Resources:
             Resource:
               - !Sub 'arn:aws:apigateway:${AWS::Region}::/apis'
               - !Sub 'arn:aws:apigateway:${AWS::Region}::/apis/*'
+              - !Sub 'arn:aws:apigateway:${AWS::Region}::/restapis'
+              - !Sub 'arn:aws:apigateway:${AWS::Region}::/restapis/*'
               - !Sub 'arn:aws:apigateway:${AWS::Region}::/domainnames'
               - !Sub 'arn:aws:apigateway:${AWS::Region}::/domainnames/*'
               - !Sub 'arn:aws:apigateway:${AWS::Region}::/tags/*'

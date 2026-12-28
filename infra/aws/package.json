@@ -15,11 +15,10 @@
     "logs": "aws logs tail \"/aws/lambda/kraken-proxy-api\" --since 1m --format short --region us-east-1",
     "clean": "rm -rf dist lambda.zip",
     "bundle": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/index.mjs --external:aws-sdk --minify --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
-    "package": "cd dist && touch .env && zip -r ../lambda.zip index.mjs .env",
+    "package": "cp src/run.sh dist/ && cd dist && touch .env && zip -r ../lambda.zip index.mjs run.sh .env",
     "build": "pnpm run clean && pnpm run bundle && pnpm run package"
   },
   "dependencies": {
-    "@vendia/serverless-express": "4.12.6",
     "@repo/kraken-proxy": "workspace:*"
   },
   "devDependencies": {

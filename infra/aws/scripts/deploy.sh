@@ -137,8 +137,6 @@ deploy_infra() {
   fi
   readonly APP_SECRET_VAR
 
-  echo "APP_SECRET_VAR: ${APP_SECRET_VAR} (length: ${#APP_SECRET_VAR})"
-
   check_aws_cli
   check_jq
 
@@ -153,20 +151,34 @@ deploy_infra() {
     --output-template-file "${PROJECT_DIR}/packaged.template" \
     --region "${REGION}"
 
+  local parameters=(
+    ProjectName="${PROJECT_NAME}"
+    DomainName="${DOMAIN_NAME}"
+    SubDomain="${SUB_DOMAIN}"
+    HostedZoneId="${HOSTED_ZONE_ID}"
+    NodeRuntime="${NODE_RUNTIME}"
+    LambdaMemory="${LAMBDA_MEMORY}"
+    LambdaTimeout="${LAMBDA_TIMEOUT}"
+    AppSecret="${APP_SECRET_VAR}"
+  )
+  # CloudFormation keeps the current value of a parameter that is not passed. So a
+  # deploy from a machine without the ClickHouse login does not erase it.
+  if [[ -n "${CLICKHOUSE_URL:-}" ]]; then
+    parameters+=(ClickHouseUrl="${CLICKHOUSE_URL}")
+  fi
+  if [[ -n "${CLICKHOUSE_USER:-}" ]]; then
+    parameters+=(ClickHouseUser="${CLICKHOUSE_USER}")
+  fi
+  if [[ -n "${CLICKHOUSE_PASSWORD:-}" ]]; then
+    parameters+=(ClickHousePassword="${CLICKHOUSE_PASSWORD}")
+  fi
+
   # Deploy stack
   info "Deploying stack: ${STACK_NAME}..."
   aws cloudformation deploy \
     --template-file "${PROJECT_DIR}/packaged.template" \
     --stack-name "${STACK_NAME}" \
-    --parameter-overrides \
-      ProjectName="${PROJECT_NAME}" \
-      DomainName="${DOMAIN_NAME}" \
-      SubDomain="${SUB_DOMAIN}" \
-      HostedZoneId="${HOSTED_ZONE_ID}" \
-      NodeRuntime="${NODE_RUNTIME}" \
-      LambdaMemory="${LAMBDA_MEMORY}" \
-      LambdaTimeout="${LAMBDA_TIMEOUT}" \
-      AppSecret="${APP_SECRET_VAR}" \
+    --parameter-overrides "${parameters[@]}" \
     --capabilities CAPABILITY_NAMED_IAM \
     --region "${REGION}" \
     --no-fail-on-empty-changeset
@@ -283,6 +295,9 @@ Configuration:
 Environment Variables:
   APP_SECRET    Required application secret (min 32 characters)
                 Generate with: ./scripts/deploy.sh generate-secret
+  CLICKHOUSE_URL, CLICKHOUSE_USER, CLICKHOUSE_PASSWORD
+                Optional login of the read-only ClickHouse user.
+                Without it, GET /trades returns 503.
 
 EOF
 }
