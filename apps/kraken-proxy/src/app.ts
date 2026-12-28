@@ -1,8 +1,11 @@
 import express, { type Express } from 'express';
 import cors from 'cors';
+import { config } from './config';
 import { AuthService } from './services/auth.service';
 import { KrakenService } from './services/kraken.service';
+import { createTradeService } from './services/trade.service';
 import { KrakenController } from './controllers/kraken.controller';
+import { TradeController } from './controllers/trade.controller';
 import { authMiddleware } from './middleware/auth.middleware';
 import { errorMiddleware } from './middleware/error.middleware';
 
@@ -18,9 +21,11 @@ app.use(express.json());
 // 1. Instantiate Services
 const authService = new AuthService();
 const krakenService = new KrakenService();
+const tradeService = createTradeService(config.clickhouse);
 
 // 2. Instantiate Controllers with Injected Services
 const krakenController = new KrakenController(krakenService);
+const tradeController = new TradeController(tradeService);
 
 // 3. Define Routes
 app.post('/login', (req, res) => {
@@ -33,6 +38,9 @@ app.post('/login', (req, res) => {
 const protectedAuth = authMiddleware(authService);
 
 app.get('/', krakenController.getHello);
+
+// eslint-disable-next-line @typescript-eslint/no-misused-promises
+app.get('/trades', tradeController.getTrades);
 
 // eslint-disable-next-line @typescript-eslint/no-misused-promises
 app.get('/ws-token', protectedAuth, krakenController.getWsToken);
