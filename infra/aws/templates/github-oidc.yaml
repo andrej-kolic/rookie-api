@@ -66,7 +66,10 @@ Resources:
     Type: AWS::IAM::ManagedPolicy
     Properties:
       ManagedPolicyName: !Sub '${ProjectName}-deployment-policy'
-      Description: Permissions for deploying Rookie API infrastructure
+      # Keep this text, although the project has been renamed. AWS cannot edit the
+      # description of a policy, so CloudFormation would create a second policy with
+      # the same name, and fail with "already exists".
+      Description: Permissions for deploying Kraken Proxy infrastructure
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
