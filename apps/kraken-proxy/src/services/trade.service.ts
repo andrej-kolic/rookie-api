@@ -26,16 +26,18 @@ export class TradeService {
    * Streams trades, oldest first. Each chunk is an array of rows, and `row.text`
    * is one trade as JSON:
    * `{"time":"2026-03-01T00:00:00.000000Z","price":65000.1,"volume":0.002,"side":"buy","order_type":"limit","trade_id":1}`
+   *
+   * Aborting `signal` cancels the query, even before ClickHouse sends the first row.
    */
-  public streamTrades = async ({
-    market,
-    from,
-    to,
-  }: TradeQuery): Promise<Readable> => {
+  public streamTrades = async (
+    { market, from, to }: TradeQuery,
+    signal: AbortSignal,
+  ): Promise<Readable> => {
     const result = await this.clickHouse.query({
       query: TRADES_QUERY,
       query_params: { market, from, to },
       format: 'JSONEachRow',
+      abort_signal: signal,
     });
 
     return result.stream();

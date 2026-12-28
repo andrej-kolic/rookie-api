@@ -14,7 +14,7 @@ describe('TradeService', () => {
       to: '2026-04-01',
     };
 
-    await service.streamTrades(params);
+    await service.streamTrades(params, new AbortController().signal);
 
     const [call] = query.mock.calls[0] as [
       { query: string; query_params: unknown },

@@ -20,11 +20,28 @@ export class TradeController {
         throw new AppError('Trade history is not configured.', 503);
       }
 
-      const trades = await this.tradeService.streamTrades(query);
+      // When the browser leaves, close our ClickHouse connection to cancel the query.
+      const disconnect = new AbortController();
+      res.on('close', () => {
+        disconnect.abort();
+      });
+
+      const trades = await this.tradeService.streamTrades(
+        query,
+        disconnect.signal,
+      );
 
       res.type('application/x-ndjson');
-      await pipeline(trades, toJsonLines, res);
+      // Send rows from ClickHouse to the browser as they arrive. If ClickHouse fails
+      // halfway, `pipeline` closes the browser's connection, so the browser can tell
+      // that the data is incomplete.
+      await pipeline(trades, toJsonLines, res, { signal: disconnect.signal });
     } catch (error) {
+      // The connection is gone, so there is nobody to send an error to. The
+      // ClickHouse client has already logged the error if the query failed.
+      if (res.destroyed) {
+        return;
+      }
       next(error);
     }
   };
