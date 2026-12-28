@@ -1,5 +1,10 @@
 import type { Readable } from 'node:stream';
-import type { ClickHouseClient, Row } from '@clickhouse/client';
+import {
+  createClient,
+  type ClickHouseClient,
+  type Row,
+} from '@clickhouse/client';
+import type { ClickHouseConfig } from '../config';
 import type { TradeQuery } from '../utils/trade-query.util';
 
 // ClickHouse fills in placeholders such as `{market:String}` from `query_params`.
@@ -42,6 +47,36 @@ export class TradeService {
 
     return result.stream();
   };
+}
+
+/**
+ * Returns `undefined` when ClickHouse is not configured, or when its URL is
+ * invalid, such as `myhost:8443` without `https://`. The app can then still
+ * start, and only `GET /trades` is unavailable.
+ */
+export function createTradeService(
+  config: ClickHouseConfig | undefined,
+): TradeService | undefined {
+  if (!config) {
+    return undefined;
+  }
+
+  try {
+    return new TradeService(
+      createClient({
+        url: config.url,
+        username: config.user,
+        password: config.password,
+      }),
+    );
+  } catch (error) {
+    // Only the message is logged, because the full error can contain the URL.
+    console.error(
+      'GET /trades is unavailable, check CLICKHOUSE_URL:',
+      error instanceof Error ? error.message : 'unknown error',
+    );
+    return undefined;
+  }
 }
 
 /** Turns arrays of rows into text with one JSON row per line. */
