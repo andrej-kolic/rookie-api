@@ -59,4 +59,25 @@ describe('Integration Tests: Kraken Proxy API', () => {
       ).toBe('mocked-kraken-ws-token');
     });
   });
+
+  describe('GET /trades', () => {
+    it('should return 400 and say what is wrong for an unknown market', async () => {
+      const response = await request(app).get(
+        '/trades?market=DOGE/USD&from=2026-03-01&to=2026-04-01',
+      );
+
+      expect(response.status).toBe(400);
+      expect((response.body as { message?: string }).message).toBe(
+        '"market" must be one of: BTC/USD, ETH/USD, SOL/USD.',
+      );
+    });
+
+    it('should return 503 when ClickHouse is not configured', async () => {
+      const response = await request(app).get(
+        '/trades?market=BTC/USD&from=2026-03-01&to=2026-04-01',
+      );
+
+      expect(response.status).toBe(503);
+    });
+  });
 });
