@@ -1,28 +1,39 @@
 import { Readable } from 'node:stream';
 import type { ClickHouseClient } from '@clickhouse/client';
+import type { TradeQuery } from '../../utils/trade-query.util';
 import { createTradeService, TradeService } from '../trade.service';
 
 describe('TradeService', () => {
-  it('should pass the market and dates as query parameters, not in the SQL', async () => {
-    const query = jest
-      .fn()
-      .mockResolvedValue({ stream: () => Readable.from([]) });
-    const service = new TradeService({ query } as unknown as ClickHouseClient);
-    const params = {
-      market: 'BTC/USD' as const,
-      from: '2026-03-01',
-      to: '2026-04-01',
-    };
+  it.each(['after', 'before'])(
+    'should pass the values as query parameters with %s, not in the SQL',
+    async (name) => {
+      const query = jest
+        .fn()
+        .mockResolvedValue({ stream: () => Readable.from([]) });
+      const service = new TradeService({
+        query,
+      } as unknown as ClickHouseClient);
+      const params: TradeQuery = {
+        market: 'BTC/USD',
+        from: '2026-03-01 00:00:00.000000',
+        to: '2026-04-01 00:00:00.000000',
+        limit: 2,
+      };
+      const position = { time: '2026-03-02 00:00:00.123456', tradeId: '42' };
 
-    await service.streamTrades(params, new AbortController().signal);
+      await service.streamTrades(
+        { ...params, [name]: position },
+        new AbortController().signal,
+      );
 
-    const [call] = query.mock.calls[0] as [
-      { query: string; query_params: unknown },
-    ];
-    expect(call.query_params).toEqual(params);
-    expect(call.query).not.toContain('BTC/USD');
-    expect(call.query).not.toContain('2026-');
-  });
+      const [call] = query.mock.calls[0] as [
+        { query: string; query_params: unknown },
+      ];
+      expect(call.query_params).toEqual({ ...params, ...position });
+      expect(call.query).not.toContain('BTC/USD');
+      expect(call.query).not.toContain('2026-');
+    },
+  );
 });
 
 describe('createTradeService', () => {

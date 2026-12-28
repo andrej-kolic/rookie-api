@@ -12,6 +12,7 @@ import { TradeService } from '../../src/services/trade.service';
 
 const PATH = '/trades?market=BTC/USD&from=2026-03-01&to=2026-04-01';
 const ROW = '{"price":65000.1,"trade_id":1}\n';
+const DONE = '{"done":true}\n';
 
 const listen = async (server: http.Server) => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -71,13 +72,13 @@ describe('Integration Tests: GET /trades streaming', () => {
     return body;
   };
 
-  it('should send one JSON row per line', async () => {
+  it('should send one JSON row per line and a last line that says it is complete', async () => {
     answer = (_req, res) => res.end(ROW.repeat(3));
 
     const response = await open();
 
     expect(response.statusCode).toBe(200);
-    expect(await read(response)).toBe(ROW.repeat(3));
+    expect(await read(response)).toBe(ROW.repeat(3) + DONE);
   });
 
   it('should send the first rows before the query has finished', async () => {
@@ -96,7 +97,7 @@ describe('Integration Tests: GET /trades streaming', () => {
     expect(first).toBe(ROW);
 
     finish?.();
-    expect(await read(response)).toBe(ROW);
+    expect(await read(response)).toBe(ROW + DONE);
   });
 
   it('should stop reading from ClickHouse while the client is not reading', async () => {

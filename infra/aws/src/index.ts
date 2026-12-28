@@ -1,5 +1,3 @@
-import serverlessExpress from '@vendia/serverless-express';
-
 // Set dummy env vars before any imports to prevent ts-kraken from crashing
 // This is necessary because some libraries might validate env vars on import
 if (!process.env.KRAKEN_API_KEY) {
@@ -13,5 +11,9 @@ if (!process.env.KRAKEN_API_SECRET) {
 // esbuild will bundle the TypeScript source directly
 import { app } from '@repo/kraken-proxy';
 
-// Export the handler for AWS Lambda
-export const handler = serverlessExpress({ app });
+// The Lambda Web Adapter sends each request to this port, see `templates/lambda.yaml`
+const port = process.env.AWS_LWA_PORT ?? 8080;
+
+app.listen(port, () => {
+  console.log(`Rookie API listening on port ${port}`);
+});

@@ -1,12 +1,12 @@
 # Rookie API AWS Infrastructure
 
-Cost-optimized AWS infrastructure for deploying the Rookie API API using Lambda, CloudFront, and Route53.
+Cost-optimized AWS infrastructure for deploying the Rookie API API using Lambda, API Gateway, and Route53.
 
 ## 🏗️ Architecture
 
 - **AWS Lambda** - Serverless Express.js API (Node.js 20)
-- **Lambda Function URL** - Direct HTTPS endpoint (no API Gateway cost)
-- **CloudFront** - Custom domain support + CORS headers + caching
+- **Lambda Web Adapter** - Lambda layer that runs Express as a normal server, so responses can stream
+- **API Gateway REST API** - Custom domain and response streaming (an HTTP API cannot stream)
 - **Route 53** - DNS management for custom subdomain
 - **ACM Certificate** - Free SSL/TLS certificate
 - **CloudWatch Logs** - Application logging (7-day retention)
@@ -81,6 +81,8 @@ cd infra/aws
 - Create secret: `AWS_ROLE_ARN`
 - Value: The Role ARN from setup output
 
+**Optional, for `GET /trades`**: create the secrets `CLICKHOUSE_URL`, `CLICKHOUSE_USER` and `CLICKHOUSE_PASSWORD` with the login of the read-only user from `apps/kraken-proxy/clickhouse/create-api-user.sql`. They reach Lambda with the `infra` action, not with `update`.
+
 ### 3. Deploy Infrastructure
 
 ```bash
@@ -97,7 +99,7 @@ make deploy-infra
 This creates:
 
 - Lambda function (placeholder code)
-- CloudFront distribution
+- API Gateway REST API with a custom domain
 - ACM certificate (DNS validated)
 - Route 53 records
 
@@ -315,7 +317,7 @@ aws cloudformation describe-stack-events \
 
 ## 🔐 Security
 
-- **No secrets in Lambda** - Frontend provides Kraken API keys
+- **Secrets in Lambda** - `APP_SECRET` and the read-only ClickHouse login. The frontend provides the Kraken API keys
 - **HTTPS only** - Enforced via CloudFront
 - **Function URL auth** - Set to `NONE` (public API)
 - **CORS** - Configured in CloudFront headers

@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: 'API Gateway HTTP API with Custom Domain for Rookie API'
+Description: 'API Gateway REST API with Custom Domain for Rookie API'
 
 Parameters:
   ProjectName:
@@ -23,91 +23,101 @@ Parameters:
     Description: Lambda Function ARN
 
 Resources:
-  # CloudWatch Log Group for API Gateway
-  ApiLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub '/aws/apigateway/${ProjectName}'
-      RetentionInDays: 7
-
-  # Resource Policy for CloudWatch Logs (allow API Gateway to write)
-  ApiLogGroupResourcePolicy:
-    Type: AWS::Logs::ResourcePolicy
-    Properties:
-      PolicyName: !Sub '${ProjectName}-apigateway-logs-policy'
-      PolicyDocument: !Sub |
-        {
-          "Version": "2012-10-17",
-          "Statement": [
-            {
-              "Effect": "Allow",
-              "Principal": {
-                "Service": "apigateway.amazonaws.com"
-              },
-              "Action": [
-                "logs:CreateLogStream",
-                "logs:PutLogEvents"
-              ],
-              "Resource": "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/apigateway/${ProjectName}:*"
-            }
-          ]
-        }
-
-  # API Gateway HTTP API
-  HttpApi:
-    Type: AWS::ApiGatewayV2::Api
+  # REST API, because an HTTP API cannot stream responses
+  RestApi:
+    Type: AWS::ApiGateway::RestApi
     Properties:
       Name: !Sub '${ProjectName}-api'
-      Description: Rookie API Gateway HTTP API
-      ProtocolType: HTTP
-      CorsConfiguration:
-        AllowOrigins:
-          - '*'
-        AllowMethods:
-          - GET
-          - POST
-          - PUT
-          - DELETE
-          - PATCH
-          - HEAD
-          - OPTIONS
-        AllowHeaders:
-          - '*'
-        ExposeHeaders:
-          - '*'
-        MaxAge: 86400
-        AllowCredentials: false
+      Description: Rookie API Gateway REST API
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
 
-  # Lambda Integration
-  LambdaIntegration:
-    Type: AWS::ApiGatewayV2::Integration
+  # `{proxy+}` matches every path except `/`, which has its own method below
+  ProxyResource:
+    Type: AWS::ApiGateway::Resource
     Properties:
-      ApiId: !Ref HttpApi
-      IntegrationType: AWS_PROXY
-      IntegrationUri: !Ref LambdaFunctionArn
-      PayloadFormatVersion: '2.0'
+      RestApiId: !Ref RestApi
+      ParentId: !GetAtt RestApi.RootResourceId
+      PathPart: '{proxy+}'
 
-  # Default Route (catch all)
-  DefaultRoute:
-    Type: AWS::ApiGatewayV2::Route
+  # Express answers all methods, including the OPTIONS requests of CORS
+  RootMethod:
+    Type: AWS::ApiGateway::Method
     Properties:
-      ApiId: !Ref HttpApi
-      RouteKey: '$default'
-      Target: !Sub 'integrations/${LambdaIntegration}'
+      RestApiId: !Ref RestApi
+      ResourceId: !GetAtt RestApi.RootResourceId
+      HttpMethod: ANY
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        # Sends the response to the client while Lambda is still producing it. This
+        # needs the `response-streaming-invocations` address below.
+        ResponseTransferMode: STREAM
+        # Long enough for ClickHouse Cloud to wake up, which can take over 20 s
+        TimeoutInMillis: 60000
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${LambdaFunctionArn}/response-streaming-invocations'
 
-  # Default Stage
-  DefaultStage:
-    Type: AWS::ApiGatewayV2::Stage
+  ProxyMethod:
+    Type: AWS::ApiGateway::Method
     Properties:
-      ApiId: !Ref HttpApi
-      StageName: '$default'
-      AutoDeploy: true
-      AccessLogSettings:
-        DestinationArn: !GetAtt ApiLogGroup.Arn
-        Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","requestTime":"$context.requestTime","httpMethod":"$context.httpMethod","routeKey":"$context.routeKey","status":"$context.status","protocol":"$context.protocol","responseLength":"$context.responseLength","integrationLatency":"$context.integrationLatency"}'
-      DefaultRouteSettings:
-        ThrottlingBurstLimit: 100
-        ThrottlingRateLimit: 50
+      RestApiId: !Ref RestApi
+      ResourceId: !Ref ProxyResource
+      HttpMethod: ANY
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        # Sends the response to the client while Lambda is still producing it. This
+        # needs the `response-streaming-invocations` address below.
+        ResponseTransferMode: STREAM
+        # Long enough for ClickHouse Cloud to wake up, which can take over 20 s
+        TimeoutInMillis: 60000
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2021-11-15/functions/${LambdaFunctionArn}/response-streaming-invocations'
+
+  # Errors that API Gateway sends itself, such as 429, do not pass through Express.
+  # Without this header, the browser hides them from the page.
+  ClientErrorResponse:
+    Type: AWS::ApiGateway::GatewayResponse
+    Properties:
+      RestApiId: !Ref RestApi
+      ResponseType: DEFAULT_4XX
+      ResponseParameters:
+        gatewayresponse.header.Access-Control-Allow-Origin: "'*'"
+
+  ServerErrorResponse:
+    Type: AWS::ApiGateway::GatewayResponse
+    Properties:
+      RestApiId: !Ref RestApi
+      ResponseType: DEFAULT_5XX
+      ResponseParameters:
+        gatewayresponse.header.Access-Control-Allow-Origin: "'*'"
+
+  # A deployment is a snapshot of the API that never changes. After editing the
+  # resources above, rename this one, for example to `Deployment2` here and in the
+  # stage, or the live API keeps the old version.
+  Deployment1:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn:
+      - RootMethod
+      - ProxyMethod
+      - ClientErrorResponse
+      - ServerErrorResponse
+    Properties:
+      RestApiId: !Ref RestApi
+
+  Stage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref RestApi
+      DeploymentId: !Ref Deployment1
+      StageName: live
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          ThrottlingBurstLimit: 100
+          ThrottlingRateLimit: 50
 
   # Custom Domain
   CustomDomain:
@@ -122,11 +132,10 @@ Resources:
   # API Mapping
   ApiMapping:
     Type: AWS::ApiGatewayV2::ApiMapping
-    DependsOn: DefaultStage
     Properties:
       DomainName: !Ref CustomDomain
-      ApiId: !Ref HttpApi
-      Stage: '$default'
+      ApiId: !Ref RestApi
+      Stage: !Ref Stage
 
   # Permission for API Gateway to invoke Lambda
   LambdaPermission:
@@ -135,16 +144,16 @@ Resources:
       FunctionName: !Ref LambdaFunctionArn
       Action: lambda:InvokeFunction
       Principal: apigateway.amazonaws.com
-      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*'
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/*'
 
 Outputs:
   ApiId:
-    Description: API Gateway HTTP API ID
-    Value: !Ref HttpApi
+    Description: API Gateway REST API ID
+    Value: !Ref RestApi
 
   ApiEndpoint:
     Description: API Gateway default endpoint
-    Value: !GetAtt HttpApi.ApiEndpoint
+    Value: !Sub 'https://${RestApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}'
 
   CustomDomainName:
     Description: Custom Domain Name

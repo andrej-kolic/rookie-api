@@ -35,6 +35,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       APP_SECRET: ${{ secrets.APP_SECRET }}
+      CLICKHOUSE_URL: ${{ secrets.CLICKHOUSE_URL }}
+      CLICKHOUSE_USER: ${{ secrets.CLICKHOUSE_USER }}
+      CLICKHOUSE_PASSWORD: ${{ secrets.CLICKHOUSE_PASSWORD }}
 
     steps:
       - name: Checkout code

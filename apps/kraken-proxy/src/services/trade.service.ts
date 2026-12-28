@@ -7,9 +7,23 @@ import {
 import type { ClickHouseConfig } from '../config';
 import type { TradeQuery } from '../utils/trade-query.util';
 
-// ClickHouse fills in placeholders such as `{market:String}` from `query_params`.
-// The output column is `time` too, so the filters say `t.time` to use the stored one.
-const TRADES_QUERY = `
+/**
+ * Builds the SQL for one piece. ClickHouse fills in placeholders such as
+ * `{market:String}` from `query_params`.
+ *
+ * For `after`, it adds a condition that skips everything up to that trade. The
+ * time is compared on its own first, because the table is sorted by time, so
+ * ClickHouse can jump there instead of reading the period from its start.
+ *
+ * For `before`, it reads backwards from that trade to find the closest ones. The
+ * outer query then puts them back in order, oldest first.
+ */
+const buildQuery = ({ after, before }: TradeQuery) => {
+  const position = after ?? before;
+  const compare = before ? '<' : '>';
+  const direction = before ? 'DESC' : 'ASC';
+
+  return `
   SELECT
     formatDateTime(t.time, '%Y-%m-%dT%H:%i:%S.%fZ', 'UTC') AS time,
     price,
@@ -17,30 +31,50 @@ const TRADES_QUERY = `
     side,
     order_type,
     trade_id
-  FROM trades AS t
-  WHERE market = {market:String}
-    AND t.time >= toDateTime64({from:Date}, 6, 'UTC')
-    AND t.time < toDateTime64({to:Date}, 6, 'UTC')
-  ORDER BY market, t.time, trade_id
+  FROM (
+    SELECT *
+    FROM trades
+    WHERE market = {market:String}
+      AND time >= {from:DateTime64(6, 'UTC')}
+      AND time < {to:DateTime64(6, 'UTC')}
+      ${
+        position
+          ? `AND time ${compare}= {time:DateTime64(6, 'UTC')}
+      AND (time ${compare} {time:DateTime64(6, 'UTC')} OR trade_id ${compare} {tradeId:UInt64})`
+          : ''
+      }
+    ORDER BY market ${direction}, time ${direction}, trade_id ${direction}
+    LIMIT {limit:UInt32}
+  ) AS t
+  ORDER BY t.time, trade_id
 `;
+};
 
 export class TradeService {
   constructor(private clickHouse: ClickHouseClient) {}
 
   /**
-   * Streams trades, oldest first. Each chunk is an array of rows, and `row.text`
-   * is one trade as JSON:
+   * Streams up to `limit` trades, always oldest first. Fewer than `limit` means
+   * that there are no more. Each chunk is an array of rows, and `row.text` is one
+   * trade as JSON:
    * `{"time":"2026-03-01T00:00:00.000000Z","price":65000.1,"volume":0.002,"side":"buy","order_type":"limit","trade_id":1}`
    *
    * Aborting `signal` cancels the query, even before ClickHouse sends the first row.
    */
   public streamTrades = async (
-    { market, from, to }: TradeQuery,
+    query: TradeQuery,
     signal: AbortSignal,
   ): Promise<Readable> => {
+    const { market, from, to, limit } = query;
     const result = await this.clickHouse.query({
-      query: TRADES_QUERY,
-      query_params: { market, from, to },
+      query: buildQuery(query),
+      query_params: {
+        market,
+        from,
+        to,
+        limit,
+        ...(query.after ?? query.before),
+      },
       format: 'JSONEachRow',
       abort_signal: signal,
     });
@@ -67,6 +101,10 @@ export function createTradeService(
         url: config.url,
         username: config.user,
         password: config.password,
+        // ClickHouse Cloud sleeps when nobody uses it, and waking up can take over
+        // 20 s. This stays below the 60 s that AWS allows, so that a query that takes
+        // too long still gets a proper error response.
+        request_timeout: 55_000,
       }),
     );
   } catch (error) {
@@ -79,9 +117,14 @@ export function createTradeService(
   }
 }
 
-/** Turns arrays of rows into text with one JSON row per line. */
+/**
+ * Turns arrays of rows into text with one JSON row per line. The last line is
+ * `{"done":true}`. When the stream breaks halfway on AWS, the client still sees a
+ * complete 200 response, so a missing last line is how it can tell.
+ */
 export async function* toJsonLines(chunks: AsyncIterable<Row[]>) {
   for await (const rows of chunks) {
     yield rows.map((row) => `${row.text}\n`).join('');
   }
+  yield '{"done":true}\n';
 }

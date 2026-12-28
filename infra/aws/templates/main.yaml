@@ -50,6 +50,24 @@ Parameters:
     NoEcho: true
     MinLength: 32
 
+  ClickHouseUrl:
+    Type: String
+    Description: 'URL of the ClickHouse server, such as https://<host>:8443. Without it, GET /trades returns 503'
+    NoEcho: true
+    Default: ''
+
+  ClickHouseUser:
+    Type: String
+    Description: 'Read-only ClickHouse user'
+    NoEcho: true
+    Default: ''
+
+  ClickHousePassword:
+    Type: String
+    Description: 'Password of the ClickHouse user'
+    NoEcho: true
+    Default: ''
+
 Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
@@ -97,13 +115,16 @@ Resources:
         LambdaMemory: !Ref LambdaMemory
         LambdaTimeout: !Ref LambdaTimeout
         AppSecret: !Ref AppSecret
+        ClickHouseUrl: !Ref ClickHouseUrl
+        ClickHouseUser: !Ref ClickHouseUser
+        ClickHousePassword: !Ref ClickHousePassword
       Tags:
         - Key: Project
           Value: !Ref ProjectName
         - Key: ManagedBy
           Value: CloudFormation
 
-  # API Gateway HTTP API with Custom Domain
+  # API Gateway REST API with Custom Domain
   ApiGatewayStack:
     Type: AWS::CloudFormation::Stack
     DependsOn:
@@ -155,7 +176,7 @@ Outputs:
       Name: !Sub '${AWS::StackName}-LambdaFunctionName'
 
   ApiGatewayId:
-    Description: API Gateway HTTP API ID
+    Description: API Gateway REST API ID
     Value: !GetAtt ApiGatewayStack.Outputs.ApiId
 
   ApiGatewayEndpoint:

@@ -9,8 +9,8 @@ This is a **cost-optimized AWS infrastructure package** for deploying the **Rook
 ### Core Stack Structure
 
 - **Main template**: `templates/main.yaml` - orchestrates five nested stacks
-- **Lambda stack**: Serverless Express.js API with Function URL (no API Gateway)
-- **CloudFront stack**: Custom domain support, CORS headers, minimal caching
+- **Lambda stack**: Express.js API, run as a normal server by the Lambda Web Adapter layer
+- **API Gateway stack**: REST API with response streaming and a custom domain. An HTTP API cannot stream
 - **ACM Certificate stack**: SSL/TLS certificates (must be in us-east-1)
 - **Route 53 stack**: DNS records for custom subdomain
 
@@ -104,7 +104,7 @@ One-time GitHub OIDC setup (account-level, creates IAM role for GitHub Actions, 
 
 1. **Build**: Compile TypeScript in `apps/kraken-proxy` via `pnpm run build`
 2. **Bundle**: Copy `dist/` + `package.json`, install prod dependencies
-3. **Wrap**: Create Lambda handler wrapper using `@vendia/serverless-express`
+3. **Start script**: Add `run.sh`, which the Lambda Web Adapter layer runs to start Express
 4. **Package**: Zip entire bundle
 5. **Deploy**: Update Lambda function code via AWS CLI
 
@@ -207,11 +207,11 @@ Modify policies in `templates/cloudfront.yaml`:
 
 ### Lambda Adapter
 
-Uses `@vendia/serverless-express` to wrap Express app:
+Uses the AWS Lambda Web Adapter layer (see `templates/lambda.yaml`):
 
-- Converts API Gateway/Lambda events → HTTP requests
-- Handles binary content encoding
-- Supports Function URLs (simpler than API Gateway integration)
+- Starts Express with `run.sh` and sends it each request over HTTP
+- Streams the response while Express is still writing it
+- Passes the API Gateway request context, including the visitor's IP address, in the `x-amzn-request-context` header
 
 ## Troubleshooting Patterns
 
@@ -233,5 +233,5 @@ Uses `@vendia/serverless-express` to wrap Express app:
 - **Public Function URL**: No authentication (API expects frontend to provide keys)
 - **CORS**: Allow all origins (`*`) - restrict in production if needed
 - **HTTPS only**: Enforced via CloudFront
-- **No secrets in Lambda**: Environment variables only contain NODE_ENV, LOG_LEVEL
+- **Secrets in Lambda**: Environment variables contain APP_SECRET and the read-only ClickHouse login
 - **IAM least privilege**: Lambda role has only CloudWatch Logs access

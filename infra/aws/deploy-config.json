@@ -12,6 +12,6 @@
     "HostedZoneId": "Z00295123IDZ7CVMX671W",
     "NodeRuntime": "nodejs22.x",
     "LambdaMemory": "512",
-    "LambdaTimeout": "30"
+    "LambdaTimeout": "60"
   }
 }
