@@ -8,6 +8,7 @@ import { KrakenController } from './controllers/kraken.controller';
 import { TradeController } from './controllers/trade.controller';
 import { authMiddleware } from './middleware/auth.middleware';
 import { errorMiddleware } from './middleware/error.middleware';
+import { rateLimitMiddleware } from './middleware/rate-limit.middleware';
 
 interface LoginBody {
   apiKey: string;
@@ -15,7 +16,15 @@ interface LoginBody {
 }
 
 const app: Express = express();
-app.use(cors());
+app.use(
+  cors({
+    // Lets the page read headers such as `Retry-After`.
+    exposedHeaders: '*',
+    // Browsers ask for permission before `GET /balance`. This lets them remember
+    // the answer for a day instead of asking before every request.
+    maxAge: 86_400,
+  }),
+);
 app.use(express.json());
 
 // 1. Instantiate Services
@@ -40,7 +49,7 @@ const protectedAuth = authMiddleware(authService);
 app.get('/', krakenController.getHello);
 
 // eslint-disable-next-line @typescript-eslint/no-misused-promises
-app.get('/trades', tradeController.getTrades);
+app.get('/trades', rateLimitMiddleware(120), tradeController.getTrades);
 
 // eslint-disable-next-line @typescript-eslint/no-misused-promises
 app.get('/ws-token', protectedAuth, krakenController.getWsToken);
