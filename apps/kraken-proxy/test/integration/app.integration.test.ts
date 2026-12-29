@@ -60,10 +60,10 @@ describe('Integration Tests: Kraken Proxy API', () => {
     });
   });
 
-  describe('GET /trades', () => {
+  describe.each(['/trades', '/trades/count'])('GET %s', (path) => {
     it('should return 400 and say what is wrong for an unknown market', async () => {
       const response = await request(app).get(
-        '/trades?market=DOGE/USD&from=2026-03-01&to=2026-04-01',
+        `${path}?market=DOGE/USD&from=2026-03-01&to=2026-04-01`,
       );
 
       expect(response.status).toBe(400);
@@ -72,9 +72,29 @@ describe('Integration Tests: Kraken Proxy API', () => {
       );
     });
 
+    it.each([
+      [
+        'a day that does not exist',
+        'from=2026-02-30&to=2026-04-01',
+        '"from" and "to" must be days or UTC times, such as 2026-03-01 or 2026-03-01T14:30:00Z.',
+      ],
+      [
+        'a period that ends before it starts',
+        'from=2026-04-01&to=2026-03-01',
+        '"from" must be before "to".',
+      ],
+    ])('should return 400 for %s', async (_name, period, message) => {
+      const response = await request(app).get(
+        `${path}?market=BTC/USD&${period}`,
+      );
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ status: 'error', message });
+    });
+
     it('should return 503 when ClickHouse is not configured', async () => {
       const response = await request(app).get(
-        '/trades?market=BTC/USD&from=2026-03-01&to=2026-04-01',
+        `${path}?market=BTC/USD&from=2026-03-01&to=2026-04-01`,
       );
 
       expect(response.status).toBe(503);

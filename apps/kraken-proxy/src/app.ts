@@ -50,6 +50,12 @@ app.get('/', krakenController.getHello);
 
 // eslint-disable-next-line @typescript-eslint/no-misused-promises
 app.get('/trades', rateLimitMiddleware(120), tradeController.getTrades);
+app.get(
+  '/trades/count',
+  rateLimitMiddleware(120),
+  // eslint-disable-next-line @typescript-eslint/no-misused-promises
+  tradeController.getTradeCount,
+);
 
 // eslint-disable-next-line @typescript-eslint/no-misused-promises
 app.get('/ws-token', protectedAuth, krakenController.getWsToken);

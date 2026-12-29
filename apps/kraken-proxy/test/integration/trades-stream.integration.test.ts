@@ -10,7 +10,9 @@ import { TradeController } from '../../src/controllers/trade.controller';
 import { errorMiddleware } from '../../src/middleware/error.middleware';
 import { TradeService } from '../../src/services/trade.service';
 
-const PATH = '/trades?market=BTC/USD&from=2026-03-01&to=2026-04-01';
+const PERIOD = '?market=BTC/USD&from=2026-03-01&to=2026-04-01';
+const PATH = `/trades${PERIOD}`;
+const COUNT_PATH = `/trades/count${PERIOD}`;
 const ROW = '{"price":65000.1,"trade_id":1}\n';
 const DONE = '{"done":true}\n';
 
@@ -23,7 +25,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The real ClickHouse client talks to a fake ClickHouse server, so each test can
 // decide when rows arrive and how the response ends.
-describe('Integration Tests: GET /trades streaming', () => {
+describe('Integration Tests: GET /trades and GET /trades/count', () => {
   let answer: http.RequestListener;
   let clickHouseServer: http.Server;
   let apiServer: http.Server;
@@ -46,6 +48,8 @@ describe('Integration Tests: GET /trades streaming', () => {
     const app = express();
     // eslint-disable-next-line @typescript-eslint/no-misused-promises
     app.get('/trades', controller.getTrades);
+    // eslint-disable-next-line @typescript-eslint/no-misused-promises
+    app.get('/trades/count', controller.getTradeCount);
     app.use(errorMiddleware);
     apiServer = http.createServer(app);
     apiUrl = await listen(apiServer);
@@ -60,9 +64,9 @@ describe('Integration Tests: GET /trades streaming', () => {
   });
 
   /** Opens the request without reading the body. */
-  const open = () =>
+  const open = (path = PATH) =>
     new Promise<http.IncomingMessage>((resolve, reject) => {
-      http.get(apiUrl + PATH, resolve).on('error', reject);
+      http.get(apiUrl + path, resolve).on('error', reject);
     });
 
   /** Reads the whole body, and rejects if the connection breaks before its end. */
@@ -149,19 +153,40 @@ describe('Integration Tests: GET /trades streaming', () => {
     await closed;
   });
 
-  it('should close the ClickHouse connection when the client disconnects before the first row', async () => {
-    const closed = new Promise<void>((resolve) => {
-      answer = (_req, res) => {
-        res.on('close', resolve);
-        request.destroy();
-      };
-    });
+  it.each([
+    ['17358731', '{"count":17358731}\n'],
+    ['text', '{"count":"17358731"}\n'],
+  ])(
+    'should return the count as a number when ClickHouse sends it as %s',
+    async (_name, row) => {
+      answer = (_req, res) => res.end(row);
 
-    // Destroying the request makes it emit an error, which is expected here.
-    const request = http.get(apiUrl + PATH).on('error', jest.fn());
+      const response = await open(COUNT_PATH);
 
-    await closed;
-  });
+      expect(response.statusCode).toBe(200);
+      expect(await read(response)).toBe('{"count":17358731}');
+    },
+  );
+
+  it.each([
+    ['GET /trades', PATH],
+    ['GET /trades/count', COUNT_PATH],
+  ])(
+    'should close the ClickHouse connection when the client leaves %s before the first row',
+    async (_name, path) => {
+      const closed = new Promise<void>((resolve) => {
+        answer = (_req, res) => {
+          res.on('close', resolve);
+          request.destroy();
+        };
+      });
+
+      // Destroying the request makes it emit an error, which is expected here.
+      const request = http.get(apiUrl + path).on('error', jest.fn());
+
+      await closed;
+    },
+  );
 
   it('should break the connection when ClickHouse reports an error halfway', async () => {
     // ClickHouse has already sent a 200 status by then, so it adds the error to
@@ -195,17 +220,23 @@ describe('Integration Tests: GET /trades streaming', () => {
     await expect(read(response)).rejects.toThrow('aborted');
   });
 
-  it('should return 503 when ClickHouse does not answer in time', async () => {
-    answer = jest.fn();
+  it.each([
+    ['GET /trades', PATH],
+    ['GET /trades/count', COUNT_PATH],
+  ])(
+    'should return 503 for %s when ClickHouse does not answer in time',
+    async (_name, path) => {
+      answer = jest.fn();
 
-    const response = await open();
+      const response = await open(path);
 
-    expect(response.statusCode).toBe(503);
-    expect(await read(response)).toBe(
-      '{"status":"error","message":"The database did not answer in time. Try again."}',
-    );
-    expect(answer).toHaveBeenCalledTimes(1);
-  });
+      expect(response.statusCode).toBe(503);
+      expect(await read(response)).toBe(
+        '{"status":"error","message":"The database did not answer in time. Try again."}',
+      );
+      expect(answer).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it.each<[string, http.RequestListener]>([
     [

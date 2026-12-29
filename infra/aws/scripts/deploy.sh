@@ -297,7 +297,7 @@ Environment Variables:
                 Generate with: ./scripts/deploy.sh generate-secret
   CLICKHOUSE_URL, CLICKHOUSE_USER, CLICKHOUSE_PASSWORD
                 Optional login of the read-only ClickHouse user.
-                Without it, GET /trades returns 503.
+                Without it, GET /trades and GET /trades/count return 503.
 
 EOF
 }

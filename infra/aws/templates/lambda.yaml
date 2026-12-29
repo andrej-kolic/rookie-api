@@ -26,7 +26,7 @@ Parameters:
 
   ClickHouseUrl:
     Type: String
-    Description: 'URL of the ClickHouse server, such as https://<host>:8443. Without it, GET /trades returns 503'
+    Description: 'URL of the ClickHouse server, such as https://<host>:8443. Without it, GET /trades and GET /trades/count return 503'
     NoEcho: true
     Default: ''
 
