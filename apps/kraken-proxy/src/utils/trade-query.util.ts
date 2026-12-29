@@ -31,9 +31,9 @@ export interface TradeQuery {
   to: string;
   /** The most trades to return. */
   limit: number;
-  /** Return the trades that follow this one. Never set together with `before`. */
+  /** Return the trades that follow this one, oldest first. Never set together with `before`. */
   after?: TradePosition;
-  /** Return the trades that lead up to this one. */
+  /** Return the trades that lead up to this one, newest first. */
   before?: TradePosition;
 }
 
