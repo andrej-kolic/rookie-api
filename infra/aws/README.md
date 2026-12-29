@@ -81,7 +81,7 @@ cd infra/aws
 - Create secret: `AWS_ROLE_ARN`
 - Value: The Role ARN from setup output
 
-**Optional, for `GET /trades`**: create the secrets `CLICKHOUSE_URL`, `CLICKHOUSE_USER` and `CLICKHOUSE_PASSWORD` with the login of the read-only user from `apps/kraken-proxy/clickhouse/create-api-user.sql`. They reach Lambda with the `infra` action, not with `update`.
+**Optional, for `GET /trades` and `GET /trades/count`**: create the secrets `CLICKHOUSE_URL`, `CLICKHOUSE_USER` and `CLICKHOUSE_PASSWORD` with the login of the read-only user from `apps/kraken-proxy/clickhouse/create-api-user.sql`. They reach Lambda with the `infra` action, not with `update`.
 
 ### 3. Deploy Infrastructure
 

@@ -6,7 +6,18 @@ import {
 } from '@clickhouse/client';
 import type { ClickHouseConfig } from '../config';
 import { AppError } from '../utils/app-error';
-import type { TradeQuery } from '../utils/trade-query.util';
+import type { TradePeriod, TradeQuery } from '../utils/trade-query.util';
+
+/** Selects the trades of one `TradePeriod`. */
+const PERIOD_CONDITION = `market = {market:String}
+      AND time >= {from:DateTime64(6, 'UTC')}
+      AND time < {to:DateTime64(6, 'UTC')}`;
+
+const COUNT_QUERY = `
+  SELECT count() AS count
+  FROM trades
+  WHERE ${PERIOD_CONDITION}
+`;
 
 /**
  * Builds the SQL for one piece. ClickHouse fills in placeholders such as
@@ -36,9 +47,7 @@ const buildQuery = ({ after, before }: TradeQuery) => {
   FROM (
     SELECT *
     FROM trades
-    WHERE market = {market:String}
-      AND time >= {from:DateTime64(6, 'UTC')}
-      AND time < {to:DateTime64(6, 'UTC')}
+    WHERE ${PERIOD_CONDITION}
       ${
         position
           ? `AND time ${compare}= {time:DateTime64(6, 'UTC')}
@@ -59,6 +68,15 @@ const buildQuery = ({ after, before }: TradeQuery) => {
  */
 const isRequestTimeout = (error: unknown) =>
   error instanceof Error && error.message === 'Timeout error.';
+
+/**
+ * Turns the timeout of the ClickHouse client into a 503 `AppError`, whose message
+ * the visitor gets to see. Returns any other error unchanged.
+ */
+const toVisibleError = (error: unknown) =>
+  isRequestTimeout(error)
+    ? new AppError('The database did not answer in time. Try again.', 503)
+    : error;
 
 export class TradeService {
   constructor(private clickHouse: ClickHouseClient) {}
@@ -95,13 +113,38 @@ export class TradeService {
 
       return result.stream();
     } catch (error) {
-      if (isRequestTimeout(error)) {
-        throw new AppError(
-          'The database did not answer in time. Try again.',
-          503,
-        );
+      throw toVisibleError(error);
+    }
+  };
+
+  /**
+   * Counts all trades in the period, such as 17358731.
+   *
+   * Aborting `signal` cancels the query.
+   *
+   * Throws a 503 `AppError` when ClickHouse does not answer in time.
+   */
+  public countTrades = async (
+    { market, from, to }: TradePeriod,
+    signal: AbortSignal,
+  ): Promise<number> => {
+    try {
+      const result = await this.clickHouse.query({
+        query: COUNT_QUERY,
+        query_params: { market, from, to },
+        format: 'JSONEachRow',
+        abort_signal: signal,
+      });
+      const [row] = await result.json<{ count: string | number }>();
+      if (!row) {
+        throw new Error('ClickHouse returned no count.');
       }
-      throw error;
+
+      // Depending on its settings, ClickHouse writes the count as `17358731` or as
+      // `"17358731"`.
+      return Number(row.count);
+    } catch (error) {
+      throw toVisibleError(error);
     }
   };
 }
@@ -109,7 +152,7 @@ export class TradeService {
 /**
  * Returns `undefined` when ClickHouse is not configured, or when its URL is
  * invalid, such as `myhost:8443` without `https://`. The app can then still
- * start, and only `GET /trades` is unavailable.
+ * start, and only `GET /trades` and `GET /trades/count` are unavailable.
  */
 export function createTradeService(
   config: ClickHouseConfig | undefined,
@@ -133,7 +176,7 @@ export function createTradeService(
   } catch (error) {
     // Only the message is logged, because the full error can contain the URL.
     console.error(
-      'GET /trades is unavailable, check CLICKHOUSE_URL:',
+      'GET /trades and GET /trades/count are unavailable, check CLICKHOUSE_URL:',
       error instanceof Error ? error.message : 'unknown error',
     );
     return undefined;

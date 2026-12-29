@@ -59,6 +59,28 @@ describe('TradeService', () => {
   });
 });
 
+describe('TradeService.countTrades', () => {
+  it('should pass the values as query parameters, not in the SQL', async () => {
+    const query = jest
+      .fn()
+      .mockResolvedValue({ json: () => Promise.resolve([{ count: 5 }]) });
+    const service = new TradeService({ query } as unknown as ClickHouseClient);
+
+    await service.countTrades(params, new AbortController().signal);
+
+    const [call] = query.mock.calls[0] as [
+      { query: string; query_params: unknown },
+    ];
+    expect(call.query_params).toEqual({
+      market: params.market,
+      from: params.from,
+      to: params.to,
+    });
+    expect(call.query).not.toContain('BTC/USD');
+    expect(call.query).not.toContain('2026-');
+  });
+});
+
 describe('createTradeService', () => {
   const config = {
     url: 'https://example.com:8443',

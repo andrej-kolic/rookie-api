@@ -17,18 +17,22 @@ export const MAX_LIMIT = 20_000;
  * several trades can have the same time.
  */
 export interface TradePosition {
-  /** Written like `TradeQuery.from`. */
+  /** Written like `TradePeriod.from`. */
   time: string;
   /** Text, because a ClickHouse `UInt64` can be too large for a JavaScript number. */
   tradeId: string;
 }
 
-export interface TradeQuery {
+/** The trades of one market in one period. */
+export interface TradePeriod {
   market: Market;
   /** First moment to include, as ClickHouse reads it: `2026-03-01 00:00:00.000000`, in UTC. */
   from: string;
   /** Moment to stop before, such as `2026-04-01 00:00:00.000000` to include all of March. */
   to: string;
+}
+
+export interface TradeQuery extends TradePeriod {
   /** The most trades to return. */
   limit: number;
   /** Return the trades that follow this one, oldest first. Never set together with `before`. */
@@ -122,10 +126,11 @@ const parsePosition = (
 };
 
 /**
- * Checks the query string of `GET /trades` and throws a 400 error if it is invalid.
- * The values are `unknown` because Express parses `?from=a&from=b` into an array.
+ * Checks `market`, `from` and `to`, which `GET /trades` and `GET /trades/count`
+ * share, and throws a 400 error if one is invalid. The values are `unknown`
+ * because Express parses `?from=a&from=b` into an array.
  */
-export function parseTradeQuery(query: Record<string, unknown>): TradeQuery {
+export function parseTradePeriod(query: Record<string, unknown>): TradePeriod {
   const { market } = query;
 
   if (!isMarket(market)) {
@@ -145,6 +150,12 @@ export function parseTradeQuery(query: Record<string, unknown>): TradeQuery {
     throw new AppError('"from" must be before "to".', 400);
   }
 
+  return { market, from, to };
+}
+
+/** Checks the query string of `GET /trades` and throws a 400 error if it is invalid. */
+export function parseTradeQuery(query: Record<string, unknown>): TradeQuery {
+  const period = parseTradePeriod(query);
   const limit = parseLimit(query.limit);
   const after = parsePosition('after', query.after);
   const before = parsePosition('before', query.before);
@@ -152,5 +163,5 @@ export function parseTradeQuery(query: Record<string, unknown>): TradeQuery {
     throw new AppError('Use either "after" or "before", not both.', 400);
   }
 
-  return { market, from, to, limit, after, before };
+  return { ...period, limit, after, before };
 }
