@@ -36,6 +36,8 @@ describe('Integration Tests: GET /trades streaming', () => {
     });
     clickHouse = createClient({
       url: await listen(clickHouseServer),
+      // Short enough to wait for in a test. The real limit is 55 s.
+      request_timeout: 2_000,
       // Keeps the errors that these tests cause out of the test output.
       log: { level: ClickHouseLogLevel.OFF },
     });
@@ -193,17 +195,40 @@ describe('Integration Tests: GET /trades streaming', () => {
     await expect(read(response)).rejects.toThrow('aborted');
   });
 
-  it('should return 500 when the query fails before the first row', async () => {
+  it('should return 503 when ClickHouse does not answer in time', async () => {
+    answer = jest.fn();
+
+    const response = await open();
+
+    expect(response.statusCode).toBe(503);
+    expect(await read(response)).toBe(
+      '{"status":"error","message":"The database did not answer in time. Try again."}',
+    );
+    expect(answer).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, http.RequestListener]>([
+    [
+      'the query fails before the first row',
+      (_req, res) => {
+        res.statusCode = 500;
+        res.end('Code: 60. DB::Exception: Unknown table. (UNKNOWN_TABLE)');
+      },
+    ],
+    [
+      'the ClickHouse connection breaks before the first row',
+      (_req, res) => res.destroy(),
+    ],
+  ])('should return the generic 500 when %s', async (_name, listener) => {
     const consoleError = jest.spyOn(console, 'error').mockImplementation();
-    answer = (_req, res) => {
-      res.statusCode = 500;
-      res.end('Code: 60. DB::Exception: Unknown table. (UNKNOWN_TABLE)');
-    };
+    answer = listener;
 
     const response = await open();
 
     expect(response.statusCode).toBe(500);
-    expect(await read(response)).not.toContain('UNKNOWN_TABLE');
+    expect(await read(response)).toBe(
+      '{"status":"error","message":"Something went very wrong!"}',
+    );
     consoleError.mockRestore();
   });
 });

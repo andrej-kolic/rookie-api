@@ -5,6 +5,7 @@ import {
   type Row,
 } from '@clickhouse/client';
 import type { ClickHouseConfig } from '../config';
+import { AppError } from '../utils/app-error';
 import type { TradeQuery } from '../utils/trade-query.util';
 
 /**
@@ -51,6 +52,14 @@ const buildQuery = ({ after, before }: TradeQuery) => {
 `;
 };
 
+/**
+ * Tells whether ClickHouse did not answer within `request_timeout`. The client
+ * then throws a plain `Error` without a code or a class of its own, so its exact
+ * message, `Timeout error.`, is the only way to recognize it.
+ */
+const isRequestTimeout = (error: unknown) =>
+  error instanceof Error && error.message === 'Timeout error.';
+
 export class TradeService {
   constructor(private clickHouse: ClickHouseClient) {}
 
@@ -62,26 +71,38 @@ export class TradeService {
    * `{"time":"2026-03-01T00:00:00.000000Z","price":65000.1,"volume":0.002,"side":"buy","order_type":"limit","trade_id":1}`
    *
    * Aborting `signal` cancels the query, even before ClickHouse sends the first row.
+   *
+   * Throws a 503 `AppError` when ClickHouse does not answer in time.
    */
   public streamTrades = async (
     query: TradeQuery,
     signal: AbortSignal,
   ): Promise<Readable> => {
     const { market, from, to, limit } = query;
-    const result = await this.clickHouse.query({
-      query: buildQuery(query),
-      query_params: {
-        market,
-        from,
-        to,
-        limit,
-        ...(query.after ?? query.before),
-      },
-      format: 'JSONEachRow',
-      abort_signal: signal,
-    });
+    try {
+      const result = await this.clickHouse.query({
+        query: buildQuery(query),
+        query_params: {
+          market,
+          from,
+          to,
+          limit,
+          ...(query.after ?? query.before),
+        },
+        format: 'JSONEachRow',
+        abort_signal: signal,
+      });
 
-    return result.stream();
+      return result.stream();
+    } catch (error) {
+      if (isRequestTimeout(error)) {
+        throw new AppError(
+          'The database did not answer in time. Try again.',
+          503,
+        );
+      }
+      throw error;
+    }
   };
 }
 
