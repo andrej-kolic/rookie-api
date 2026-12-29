@@ -15,8 +15,9 @@ import type { TradeQuery } from '../utils/trade-query.util';
  * time is compared on its own first, because the table is sorted by time, so
  * ClickHouse can jump there instead of reading the period from its start.
  *
- * For `before`, it reads backwards from that trade to find the closest ones. The
- * outer query then puts them back in order, oldest first.
+ * For `before`, it reads backwards from that trade to find the closest ones, and
+ * keeps that order. Before a trade at 14:00:00, the rows are 13:59:59, 13:59:58
+ * and so on.
  */
 const buildQuery = ({ after, before }: TradeQuery) => {
   const position = after ?? before;
@@ -46,7 +47,7 @@ const buildQuery = ({ after, before }: TradeQuery) => {
     ORDER BY market ${direction}, time ${direction}, trade_id ${direction}
     LIMIT {limit:UInt32}
   ) AS t
-  ORDER BY t.time, trade_id
+  ORDER BY t.time ${direction}, trade_id ${direction}
 `;
 };
 
@@ -54,9 +55,10 @@ export class TradeService {
   constructor(private clickHouse: ClickHouseClient) {}
 
   /**
-   * Streams up to `limit` trades, always oldest first. Fewer than `limit` means
-   * that there are no more. Each chunk is an array of rows, and `row.text` is one
-   * trade as JSON:
+   * Streams up to `limit` trades, newest first with `before` and oldest first
+   * otherwise. Fewer than `limit` means that there are no more. To get the next
+   * trades, pass the last one received as `before` or `after` again. Each chunk is
+   * an array of rows, and `row.text` is one trade as JSON:
    * `{"time":"2026-03-01T00:00:00.000000Z","price":65000.1,"volume":0.002,"side":"buy","order_type":"limit","trade_id":1}`
    *
    * Aborting `signal` cancels the query, even before ClickHouse sends the first row.

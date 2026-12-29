@@ -3,6 +3,14 @@ import type { ClickHouseClient } from '@clickhouse/client';
 import type { TradeQuery } from '../../utils/trade-query.util';
 import { createTradeService, TradeService } from '../trade.service';
 
+const params: TradeQuery = {
+  market: 'BTC/USD',
+  from: '2026-03-01 00:00:00.000000',
+  to: '2026-04-01 00:00:00.000000',
+  limit: 2,
+};
+const position = { time: '2026-03-02 00:00:00.123456', tradeId: '42' };
+
 describe('TradeService', () => {
   it.each(['after', 'before'])(
     'should pass the values as query parameters with %s, not in the SQL',
@@ -13,13 +21,6 @@ describe('TradeService', () => {
       const service = new TradeService({
         query,
       } as unknown as ClickHouseClient);
-      const params: TradeQuery = {
-        market: 'BTC/USD',
-        from: '2026-03-01 00:00:00.000000',
-        to: '2026-04-01 00:00:00.000000',
-        limit: 2,
-      };
-      const position = { time: '2026-03-02 00:00:00.123456', tradeId: '42' };
 
       await service.streamTrades(
         { ...params, [name]: position },
@@ -34,6 +35,28 @@ describe('TradeService', () => {
       expect(call.query).not.toContain('2026-');
     },
   );
+
+  it.each([
+    ['oldest first without a position', {}, 'ASC'],
+    ['oldest first with after', { after: position }, 'ASC'],
+    ['newest first with before', { before: position }, 'DESC'],
+  ])('should sort trades %s', async (_name, extra, direction) => {
+    const query = jest
+      .fn()
+      .mockResolvedValue({ stream: () => Readable.from([]) });
+    const service = new TradeService({ query } as unknown as ClickHouseClient);
+
+    await service.streamTrades(
+      { ...params, ...extra },
+      new AbortController().signal,
+    );
+
+    const [call] = query.mock.calls[0] as [{ query: string }];
+    // The last `ORDER BY` decides the order of the response.
+    expect(call.query.slice(call.query.lastIndexOf('ORDER BY')).trim()).toBe(
+      `ORDER BY t.time ${direction}, trade_id ${direction}`,
+    );
+  });
 });
 
 describe('createTradeService', () => {
